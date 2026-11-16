@@ -17,6 +17,7 @@ import (
 var _ adapter.OutboundManager = (*Manager)(nil)
 
 type Manager struct {
+	realityProfiles map[string]verifiedRealityProfile //H
 	registry                adapter.OutboundRegistry
 	endpoint                adapter.EndpointManager
 	defaultTag              string
@@ -201,6 +202,7 @@ func (m *Manager) remove(tag string, ignoreDependents bool) error {
 		}
 	}
 	delete(m.outboundByTag, tag)
+	delete(m.realityProfiles, tag) //H
 	index := slices.Index(m.outbounds, outbound)
 	if index == -1 {
 		panic("invalid outbound index")
@@ -242,6 +244,7 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
 		return os.ErrInvalid
 	}
 	option.MigrateTLSFragment(options) //H: a tls_fragment in the tls block applies like the dialer's
+	proof := newVerifiedRealityProfile(inboundType, options) //H
 	outbound, err := m.registry.CreateOutbound(ctx, router, logger, tag, inboundType, options)
 	if err != nil {
 		return err
@@ -274,6 +277,7 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
 		m.outbounds = append(m.outbounds, outbound)
 	}
 	m.outboundByTag[tag] = outbound
+	m.setVerifiedRealityProfile(tag, proof) //H
 	if tag == m.defaultTag || (m.defaultTag == "" && m.defaultOutbound == nil) || m.defaultOutbound == existsOutbound && replaced {
 		m.defaultOutbound = outbound
 	}

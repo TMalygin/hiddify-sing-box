@@ -3,7 +3,7 @@ package vless
 import (
 	"net"
 	"net/netip"
-	"reflect"
+	"runtime"
 	"sync"
 
 	"github.com/sagernet/sing-box/option"
@@ -27,24 +27,10 @@ type peerSubscription struct {
 }
 
 func newVerifiedRealityPeers(o option.VLESSOutboundOptions) *verifiedRealityPeers {
-	tls := o.TLS
-	if !o.ServerIsDomain() || tls == nil || !tls.Enabled || tls.ServerName == "" ||
-		tls.UTLS == nil || !tls.UTLS.Enabled || tls.Reality == nil || !tls.Reality.Enabled {
+	if !o.SupportsVerifiedRealityPeer() {
 		return nil
 	}
-	// A detour, V2Ray transport or custom dialer can change what RemoteAddr
-	// represents. Only attest the reviewed raw TCP/Reality configuration.
-	allowedTLS := option.OutboundTLSOptions{
-		Enabled: true, ServerName: tls.ServerName,
-		UTLS:    &option.OutboundUTLSOptions{Enabled: true, Fingerprint: tls.UTLS.Fingerprint},
-		Reality: &option.OutboundRealityOptions{Enabled: true, PublicKey: tls.Reality.PublicKey, ShortID: tls.Reality.ShortID, KeyShare: tls.Reality.KeyShare},
-	}
-	if o.Transport != nil || o.Multiplex != nil || (o.Encryption != "" && o.Encryption != "none") ||
-		(o.Flow != "" && o.Flow != "xtls-rprx-vision") ||
-		!reflect.DeepEqual(o.DialerOptions, option.DialerOptions{}) || !reflect.DeepEqual(*tls, allowedTLS) {
-		return nil
-	}
-	return &verifiedRealityPeers{watchers: make(map[chan netip.AddrPort]peerSubscription)}
+	return &verifiedRealityPeers{}
 }
 
 // WatchVerifiedRealityPeer observes the physical TCP peer after an ordinary
@@ -73,6 +59,9 @@ func (h *Outbound) WatchVerifiedRealityPeer(replay bool) (<-chan netip.AddrPort,
 		updates <- s.latest
 		sub.delivered = s.latest
 	}
+	if s.watchers == nil {
+		s.watchers = make(map[chan netip.AddrPort]peerSubscription)
+	}
 	s.watchers[updates] = sub
 	return updates, func() {
 		s.mu.Lock()
@@ -80,6 +69,11 @@ func (h *Outbound) WatchVerifiedRealityPeer(replay bool) (<-chan netip.AddrPort,
 		if _, ok := s.watchers[updates]; ok {
 			delete(s.watchers, updates)
 			close(updates)
+			if runtime.GOOS != "linux" && len(s.watchers) == 0 {
+				s.latest = netip.AddrPort{}
+				// A read completing after cancellation belongs to the old watch.
+				s.latestDial = s.dial + 1
+			}
 		}
 	}
 }
@@ -108,7 +102,7 @@ func (s *verifiedRealityPeers) begin(network string) realityPeerDial {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.closed || (runtime.GOOS != "linux" && len(s.watchers) == 0) {
 		return realityPeerDial{}
 	}
 	s.dial++

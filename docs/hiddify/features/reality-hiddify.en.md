@@ -114,10 +114,14 @@ setting. A client that needs this evidence must stay offline while it waits. A T
 successful write, and UDP-only traffic leave it waiting.
 
 A subscription with `replay=true` can receive the most recently verified peer of that outbound
-instance. With `replay=false`, only connections started after subscription qualify. Each observer
+instance. Desktop Linux keeps that address until the outbound closes. On Android and other
+platforms, observation starts with the first subscription and the last cancellation clears the
+address. With `replay=false`, only connections started after subscription qualify. Each observer
 gets the latest address when several changes arrive before it reads. Cancel the watch when the
 profile is revoked and check its generation before acting on any queued event. The worker still
-authenticates the selected endpoint with the profile’s REALITY parameters.
+authenticates the selected endpoint with the profile’s REALITY parameters. On desktop Linux,
+`MatchesVerifiedRealityOutbound(live, expected)` checks the installed outbound object and its
+constructor options before the consumer subscribes. This also covers partial profile reloads.
 
 ## See also
 
